@@ -154,16 +154,47 @@ def group_key(proc, commands):
     return comm
 
 
-def should_alert(state, key, cooldown_seconds):
-    last = state.get("alerts", {}).get(key)
-    if not last:
-        return True
-    elapsed = time.time() - datetime.fromisoformat(last).timestamp()
-    return elapsed >= cooldown_seconds
+def format_duration(seconds):
+    seconds = int(seconds)
+    if seconds < 3600:
+        return f"{seconds // 60}m"
+    return f"{seconds // 3600}h{(seconds % 3600) // 60}m"
 
 
-def mark_alerted(state, key):
-    state.setdefault("alerts", {})[key] = datetime.now(timezone.utc).isoformat()
+def reconcile_issues(state, tripped, cooldown_seconds):
+    """Diffs currently-tripped issue keys against state["active_issues"] to
+    produce NEW / STILL ONGOING / RESOLVED lines, so a Telegram message can
+    say when a problem started and when it went away — not just that it's
+    over threshold again this run."""
+    active = state.setdefault("active_issues", {})
+    now = datetime.now(timezone.utc)
+    lines = []
+
+    for key, message in tripped.items():
+        entry = active.get(key)
+        if entry is None:
+            active[key] = {
+                "first_seen": now.isoformat(),
+                "last_notified": now.isoformat(),
+                "message": message,
+            }
+            lines.append(f"NEW: {message}")
+            continue
+
+        entry["message"] = message
+        elapsed_since_notified = now.timestamp() - datetime.fromisoformat(entry["last_notified"]).timestamp()
+        if elapsed_since_notified >= cooldown_seconds:
+            since_first_seen = now.timestamp() - datetime.fromisoformat(entry["first_seen"]).timestamp()
+            lines.append(f"STILL ONGOING ({format_duration(since_first_seen)}): {message}")
+            entry["last_notified"] = now.isoformat()
+
+    for key in list(active):
+        if key not in tripped:
+            entry = active.pop(key)
+            duration = now.timestamp() - datetime.fromisoformat(entry["first_seen"]).timestamp()
+            lines.append(f"RESOLVED (after {format_duration(duration)}): {entry['message']}")
+
+    return lines
 
 
 def main():
@@ -175,7 +206,7 @@ def main():
     procs = [p for p in ps_snapshot() if p["comm"] not in ignore]
     commands = ps_commands()
 
-    alerts = []
+    tripped = {}
 
     # --- Rule 1: single process over memory or sustained-CPU ceiling ---
     single_rss_mb = config.get("single_proc_rss_mb", 2048)
@@ -187,12 +218,9 @@ def main():
     for p in procs:
         gkey = group_key(p, commands)
         if p["rss_mb"] >= single_rss_mb:
-            alert_key = f"single_rss:{gkey}:{p['pid']}"
-            if should_alert(state, alert_key, config.get("alert_cooldown_seconds", 7200)):
-                alerts.append(
-                    f"High memory: {gkey} (pid {p['pid']}) using {p['rss_mb']:.0f} MB"
-                )
-                mark_alerted(state, alert_key)
+            tripped[f"single_rss:{gkey}:{p['pid']}"] = (
+                f"High memory: {gkey} (pid {p['pid']}) using {p['rss_mb']:.0f} MB"
+            )
 
         if p["pcpu"] >= single_cpu_pct:
             cpu_key = f"{gkey}:{p['pid']}"
@@ -203,13 +231,10 @@ def main():
                 still_pending[cpu_key] = first_seen
                 elapsed = time.time() - datetime.fromisoformat(first_seen).timestamp()
                 if elapsed >= sustained_seconds:
-                    alert_key = f"single_cpu:{cpu_key}"
-                    if should_alert(state, alert_key, config.get("alert_cooldown_seconds", 7200)):
-                        alerts.append(
-                            f"Sustained high CPU: {gkey} (pid {p['pid']}) at {p['pcpu']:.0f}% "
-                            f"for over {int(elapsed // 60)} min"
-                        )
-                        mark_alerted(state, alert_key)
+                    tripped[f"single_cpu:{cpu_key}"] = (
+                        f"Sustained high CPU: {gkey} (pid {p['pid']}) at {p['pcpu']:.0f}% "
+                        f"for over {int(elapsed // 60)} min"
+                    )
     state["pending_cpu"] = still_pending
 
     # --- Rule 2: many instances of the same command, combined ---
@@ -230,16 +255,15 @@ def main():
     for gkey, g in groups.items():
         count_trip = g["count"] >= group_count_threshold and g["rss_mb"] >= group_count_min_rss_mb
         if count_trip or g["rss_mb"] >= group_total_rss_mb:
-            alert_key = f"group:{gkey}"
-            if should_alert(state, alert_key, config.get("alert_cooldown_seconds", 7200)):
-                alerts.append(
-                    f"Many instances: {g['count']}x {gkey} using {g['rss_mb']:.0f} MB combined"
-                )
-                mark_alerted(state, alert_key)
+            tripped[f"group:{gkey}"] = (
+                f"Many instances: {g['count']}x {gkey} using {g['rss_mb']:.0f} MB combined"
+            )
 
-    if alerts:
-        text = "Process watchdog alert:\n" + "\n".join(f"- {a}" for a in alerts)
-        log(f"event=alert count={len(alerts)} detail={' | '.join(alerts)}")
+    lines = reconcile_issues(state, tripped, config.get("ongoing_reminder_seconds", 1800))
+
+    if lines:
+        text = "Process watchdog:\n" + "\n".join(f"- {l}" for l in lines)
+        log(f"event=alert count={len(lines)} detail={' | '.join(lines)}")
         send_telegram(env, text)
     else:
         log(f"event=ok procs_checked={len(procs)}")
