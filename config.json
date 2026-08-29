@@ -1,6 +1,6 @@
 {
   "single_proc_rss_mb": 2048,
-  "single_proc_cpu_pct": 90,
+  "single_proc_cpu_pct": 200,
   "cpu_sustained_seconds": 600,
   "group_total_rss_mb": 3000,
   "group_count": 20,
