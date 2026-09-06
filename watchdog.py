@@ -10,7 +10,7 @@ That second rule exists because of a real incident: 71 concurrent `node
 build.js` processes, none individually huge, together exhausted memory and
 forced a hard reset. A single-process check alone would have missed it.
 
-Run periodically by launchd (see com.kejia.process-watchdog.plist), not
+Run periodically by launchd (see com.gydd.process-watchdog.plist), not
 continuously — this is a cheap snapshot-and-compare, not a live monitor.
 """
 import json

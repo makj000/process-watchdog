@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.kejia.process-watchdog</string>
+    <string>com.gydd.process-watchdog</string>
 
     <key>ProgramArguments</key>
     <array>
