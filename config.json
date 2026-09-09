@@ -5,6 +5,7 @@
   "group_total_rss_mb": 3000,
   "group_count": 20,
   "group_count_min_rss_mb": 300,
+  "group_count_sustained_seconds": 900,
   "ongoing_reminder_seconds": 1800,
   "ignore_commands": [
     "Google Chrome Helper (Renderer)",

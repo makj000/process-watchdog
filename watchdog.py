@@ -240,6 +240,9 @@ def main():
     # --- Rule 2: many instances of the same command, combined ---
     group_total_rss_mb = config.get("group_total_rss_mb", 3000)
     group_count_threshold = config.get("group_count", 20)
+    group_count_sustained_seconds = config.get("group_count_sustained_seconds", 900)
+    pending_groups = state.setdefault("pending_groups", {})
+    still_pending_groups = {}
     # A count trip also requires this much combined memory to be at stake —
     # otherwise normal multi-worker macOS daemons (distnoted, audio sandbox
     # helpers, etc.) with 20+ tiny instances and a few MB total trip the
@@ -254,10 +257,22 @@ def main():
 
     for gkey, g in groups.items():
         count_trip = g["count"] >= group_count_threshold and g["rss_mb"] >= group_count_min_rss_mb
-        if count_trip or g["rss_mb"] >= group_total_rss_mb:
+        if g["rss_mb"] >= group_total_rss_mb:
             tripped[f"group:{gkey}"] = (
                 f"Many instances: {g['count']}x {gkey} using {g['rss_mb']:.0f} MB combined"
             )
+        elif count_trip:
+            first_seen = pending_groups.get(gkey)
+            if not first_seen:
+                still_pending_groups[gkey] = datetime.now(timezone.utc).isoformat()
+            else:
+                still_pending_groups[gkey] = first_seen
+                elapsed = time.time() - datetime.fromisoformat(first_seen).timestamp()
+                if elapsed >= group_count_sustained_seconds:
+                    tripped[f"group:{gkey}"] = (
+                        f"Many instances: {g['count']}x {gkey} using {g['rss_mb']:.0f} MB combined"
+                    )
+    state["pending_groups"] = still_pending_groups
 
     lines = reconcile_issues(state, tripped, config.get("ongoing_reminder_seconds", 1800))
 
