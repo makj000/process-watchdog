@@ -94,13 +94,36 @@ class DiskCheckTests(unittest.TestCase):
     def test_render_html_escapes_paths(self):
         report = {
             "generated": "now", "generated_iso": "2026-12-04T00:00:00+00:00", "free_gb": 10, "used_pct": 50, "freed_gb": 1, "backup_age": "1 d",
+            "free_level": "red", "backup_level": "green",
             "alerts": [("<b>x</b>", "中")], "actions": [], "failures": [], "growth": [], "growth_gb": 1,
-            "caches": [{"name": "npm", "kb": 1024, "limit_en": "none", "limit_zh": "无"}],
-            "top": [], "pending": [],
+            "caches": [{"name": "npm", "kb": 7 * 1024 ** 2, "warn_gb": 5, "level": "red", "limit_en": "none", "limit_zh": "无"}],
+            "top": [], "pending": [{"en": "decide", "zh": "决定"}],
         }
         page = disk_check.render_html(report)
         self.assertIn("&lt;b&gt;x&lt;/b&gt;", page)
         self.assertNotIn("<b>x</b>", page)
+        focus = page.split("Where to focus")[1].split("<h2>Alerts")[0]
+        self.assertLess(focus.index("Only 10 GB free"), focus.index("decide"))
+        self.assertIn("npm is 7.0 GB, over its 5 GB mark", focus)
+
+    def test_du_kb_returns_none_when_privacy_blocks_reading(self):
+        out = "du: /x/Data: Operation not permitted\n0\t/x"
+        with mock.patch.object(disk_check, "run", return_value=(False, out)):
+            self.assertIsNone(disk_check.du_kb(self.root))
+
+    def test_levels(self):
+        self.assertEqual(disk_check.free_level(40, 50, 100), "red")
+        self.assertEqual(disk_check.free_level(80, 50, 100), "yellow")
+        self.assertEqual(disk_check.free_level(240, 50, 100), "green")
+        self.assertEqual(disk_check.backup_level(None, 4), "red")
+        self.assertEqual(disk_check.backup_level(4.5, 4), "red")
+        self.assertEqual(disk_check.backup_level(3.5, 4), "yellow")
+        self.assertEqual(disk_check.backup_level(0.5, 4), "green")
+        self.assertEqual(disk_check.cache_level(21 * 1024 ** 2, 20), "red")
+        self.assertEqual(disk_check.cache_level(19 * 1024 ** 2, 20), "green")
+        self.assertEqual(disk_check.cache_level(None, 20), "yellow")
+        self.assertEqual(disk_check.growth_level(6 * 1024 ** 2), "red")
+        self.assertEqual(disk_check.growth_level(2 * 1024 ** 2), "yellow")
 
 
 if __name__ == "__main__":

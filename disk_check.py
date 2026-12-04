@@ -75,9 +75,12 @@ def run(cmd, timeout=1800):
 
 
 def du_kb(path):
+    """Size in KB, or None when macOS privacy rules block reading part of it."""
     if not os.path.exists(path):
         return 0
     ok, out = run(["du", "-sk", "-x", path])
+    if "Operation not permitted" in out:
+        return None
     first = out.splitlines()[-1] if out else ""
     try:
         return int(first.split("\t", 1)[0])
@@ -156,7 +159,7 @@ def prune_versions(parent, keep):
     for items in groups.values():
         items.sort(reverse=True)
         for _, full in items[keep:]:
-            kb = du_kb(full)
+            kb = du_kb(full) or 0
             try:
                 shutil.rmtree(full)
                 removed.append((full, kb))
@@ -190,11 +193,11 @@ def cleanups(cfg):
         actions.append("docker: not running, skipped")
 
     npm_cache = expand("~/.npm/_cacache")
-    if du_kb(npm_cache) > cfg["npm_clean_above_gb"] * KB_PER_GB:
+    if (du_kb(npm_cache) or 0) > cfg["npm_clean_above_gb"] * KB_PER_GB:
         ok, out = run(["npm", "cache", "clean", "--force"])
         (actions if ok else failures).append("npm cache clean" + ("" if ok else f": {out}"))
 
-    if du_kb(expand("~/Library/Caches/pip")) > cfg["pip_clean_above_gb"] * KB_PER_GB:
+    if (du_kb(expand("~/Library/Caches/pip")) or 0) > cfg["pip_clean_above_gb"] * KB_PER_GB:
         ok, out = run(["python3", "-m", "pip", "cache", "purge"])
         (actions if ok else failures).append("pip cache purge" + ("" if ok else f": {out}"))
 
@@ -223,32 +226,87 @@ def telegram_text(lines, link, limit=3500):
 
 
 def gb(kb):
-    return f"{kb / KB_PER_GB:.1f} GB"
+    return "can't read 无法读取" if kb is None else f"{kb / KB_PER_GB:.1f} GB"
+
+
+RED, YELLOW, GREEN = "red", "yellow", "green"
+BADGE = {RED: ("Act now", "立即处理"), YELLOW: ("Decide or watch", "待决定或关注"), GREEN: ("OK", "正常")}
+
+
+def free_level(free_gb, alert_gb, warn_gb):
+    return RED if free_gb < alert_gb else YELLOW if free_gb < warn_gb else GREEN
+
+
+def backup_level(age_days, max_age_days):
+    if age_days is None or age_days > max_age_days:
+        return RED
+    return YELLOW if age_days > max_age_days - 1 else GREEN
+
+
+def cache_level(kb, warn_gb):
+    if kb is None:
+        return YELLOW
+    return RED if kb > warn_gb * KB_PER_GB else GREEN
+
+
+def growth_level(delta_kb):
+    return RED if delta_kb > 5 * KB_PER_GB else YELLOW
 
 
 def render_html(r):
     e = html.escape
     palette = ["--pair-a", "--pair-b", "--pair-c"]
 
-    def pair(i, en, zh):
-        return (f'<div class="pair" style="background:var({palette[i % 3]})">'
-                f'<p>{e(en)}</p><p lang="zh-Hans">{e(zh)}</p></div>')
+    def badge(level):
+        en, zh = BADGE[level]
+        return f'<span class="badge {level}">{en} {zh}</span>'
+
+    def pair(i, en, zh, level=None):
+        lv = f" lv-{level}" if level else ""
+        b = badge(level) if level else ""
+        return (f'<div class="pair{lv}" style="background:var({palette[i % 3]})">'
+                f'<p>{b}{e(en)}</p><p lang="zh-Hans">{e(zh)}</p></div>')
 
     def cell(en, zh):
         return f"{e(en)}<br><span lang=\"zh-Hans\">{e(zh)}</span>"
 
-    alerts = "".join(pair(i, a[0], a[1]) for i, a in enumerate(r["alerts"])) or pair(0, "No alerts.", "没有警报。")
+    focus = []
+    for en, zh in r["alerts"]:
+        focus.append((RED, en, zh))
+    if r["free_level"] != GREEN:
+        focus.append((r["free_level"], f"Only {r['free_gb']:.0f} GB free.", f"只剩 {r['free_gb']:.0f} GB 可用空间。"))
+    for c in r["caches"]:
+        if c["kb"] is None:
+            focus.append((YELLOW, f"{c['name']}: this job is not allowed to read its size (macOS privacy). {c['limit_en']}",
+                          f"{c['name']}：本任务没有权限读取大小（macOS 隐私限制）。{c['limit_zh']}"))
+        elif c["level"] == RED:
+            focus.append((RED, f"{c['name']} is {gb(c['kb'])}, over its {c['warn_gb']} GB mark. {c['limit_en']}",
+                          f"{c['name']} 为 {gb(c['kb'])}，超过 {c['warn_gb']} GB 警戒线。{c['limit_zh']}"))
+    for p in r["pending"]:
+        focus.append((YELLOW, p["en"], p["zh"]))
+    focus.sort(key=lambda f: f[0] != RED)
+    n_red = sum(1 for f in focus if f[0] == RED)
+    n_yellow = len(focus) - n_red
+    focus_html = "".join(pair(i, en, zh, lv) for i, (lv, en, zh) in enumerate(focus)) or pair(0, "Nothing needs attention.", "没有需要处理的事项。", GREEN)
+
+    alerts = "".join(pair(i, a[0], a[1], RED) for i, a in enumerate(r["alerts"])) or pair(0, "No alerts.", "没有警报。", GREEN)
     actions = "".join(f"<li>{e(a)}</li>" for a in r["actions"]) or "<li>Nothing to clean. 无需清理。</li>"
     failures = "".join(f"<li>{e(a)}</li>" for a in r["failures"])
     growth_rows = "".join(
-        f"<tr><td>{e(short(p))}</td><td class=num>+{gb(d)}</td><td class=num>{gb(kb)}</td></tr>"
-        for p, d, kb in r["growth"]) or "<tr><td colspan=3>None. 无。</td></tr>"
+        f'<tr class="lv-{growth_level(d)}"><td>{badge(growth_level(d))}</td><td>{e(short(p))}</td>'
+        f"<td class=num>+{gb(d)}</td><td class=num>{gb(kb)}</td></tr>"
+        for p, d, kb in r["growth"]) or '<tr class="lv-green"><td>' + badge(GREEN) + "</td><td colspan=3>None. 无。</td></tr>"
+    order = {RED: 0, YELLOW: 1, GREEN: 2}
+    caches = sorted(r["caches"], key=lambda c: (order[c["level"]], -(c["kb"] or 0)))
     cache_rows = "".join(
-        f"<tr><td>{e(c['name'])}</td><td class=num>{gb(c['kb'])}</td><td>{cell(c['limit_en'], c['limit_zh'])}</td></tr>"
-        for c in r["caches"])
+        f'<tr class="lv-{c["level"]}"><td>{badge(c["level"])}</td><td>{e(c["name"])}</td><td class=num>{gb(c["kb"])}</td>'
+        f'<td class=num>{c["warn_gb"]} GB</td><td>{cell(c["limit_en"], c["limit_zh"])}</td></tr>'
+        for c in caches)
     top_rows = "".join(
         f"<tr><td>{e(short(p))}</td><td class=num>{gb(kb)}</td></tr>" for p, kb in r["top"])
-    pending = "".join(pair(i, p["en"], p["zh"]) for i, p in enumerate(r["pending"]))
+
+    def stat(label, value, level):
+        return f'<div class="stat lv-{level}">{label}<b>{value}</b>{badge(level)}</div>'
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -257,20 +315,29 @@ def render_html(r):
 <title>Disk Space Monitor</title>
 <style>
 :root {{ --bg:#f7f7f5; --fg:#1d1d1f; --muted:#6e6e73; --card:#fff; --line:#e3e3e0;
-  --pair-a:#eef4fb; --pair-b:#f3f0fa; --pair-c:#eef7f0; --bad:#c62828; --good:#2e7d32; }}
+  --pair-a:#eef4fb; --pair-b:#f3f0fa; --pair-c:#eef7f0;
+  --red:#c62828; --red-bg:#fdecea; --yellow:#a15c00; --yellow-bg:#fff4dc; --green:#2e7d32; --green-bg:#e8f5e9; }}
 @media (prefers-color-scheme: dark) {{ :root:not([data-theme="light"]) {{ --bg:#161617; --fg:#f2f2f2; --muted:#a1a1a6;
-  --card:#1f1f21; --line:#333; --pair-a:#1c2633; --pair-b:#241f30; --pair-c:#1c2a20; --bad:#ef6b6b; --good:#6fcf7a; }} }}
+  --card:#1f1f21; --line:#333; --pair-a:#1c2633; --pair-b:#241f30; --pair-c:#1c2a20;
+  --red:#ff7b72; --red-bg:#3a1d1d; --yellow:#f2b84b; --yellow-bg:#3a2e14; --green:#6fcf7a; --green-bg:#1b3320; }} }}
 :root[data-theme="dark"] {{ --bg:#161617; --fg:#f2f2f2; --muted:#a1a1a6; --card:#1f1f21; --line:#333;
-  --pair-a:#1c2633; --pair-b:#241f30; --pair-c:#1c2a20; --bad:#ef6b6b; --good:#6fcf7a; }}
+  --pair-a:#1c2633; --pair-b:#241f30; --pair-c:#1c2a20;
+  --red:#ff7b72; --red-bg:#3a1d1d; --yellow:#f2b84b; --yellow-bg:#3a2e14; --green:#6fcf7a; --green-bg:#1b3320; }}
 body {{ margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 -apple-system, "Hiragino Sans GB", sans-serif; }}
-main {{ max-width:980px; margin:0 auto; padding:24px 16px 48px; }}
+main {{ max-width:1040px; margin:0 auto; padding:24px 16px 48px; }}
 h1 {{ font-size:24px; margin:0 0 4px; }} h2 {{ font-size:18px; margin:28px 0 8px; }}
 .meta {{ color:var(--muted); }}
 .stats {{ display:flex; gap:12px; flex-wrap:wrap; margin:16px 0; }}
 .stat {{ background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 16px; min-width:150px; }}
 .stat b {{ display:block; font-size:22px; }}
 .pair {{ border-radius:8px; padding:8px 12px; margin:6px 0; }} .pair p {{ margin:2px 0; }}
-.bad {{ color:var(--bad); }} .good {{ color:var(--good); }}
+.lv-red {{ border-left:5px solid var(--red); }} .lv-yellow {{ border-left:5px solid var(--yellow); }} .lv-green {{ border-left:5px solid var(--green); }}
+.badge {{ display:inline-block; font-size:12px; font-weight:600; border-radius:999px; padding:1px 8px; margin-right:8px; white-space:nowrap; }}
+.badge.red {{ color:var(--red); background:var(--red-bg); }} .badge.yellow {{ color:var(--yellow); background:var(--yellow-bg); }}
+.badge.green {{ color:var(--green); background:var(--green-bg); }}
+.stat .badge {{ margin-top:4px; }}
+.bad {{ color:var(--red); }}
+.legend {{ display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 0; }}
 .wrap {{ overflow-x:auto; }}
 table {{ width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; }}
 td, th {{ text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }}
@@ -278,24 +345,25 @@ th {{ font-size:13px; color:var(--muted); }} .num {{ text-align:right; white-spa
 </style></head><body><main>
 <h1>Disk Space Monitor / 磁盘空间监控</h1>
 <p class="meta">Last run 上次运行: {e(r['generated'])} · Next run 下次运行: Sunday 21:00 PT 周日 21:00 · The page reloads every hour. 页面每小时自动刷新。</p>
-<div class="stats">
-<div class="stat">Free 可用<b>{r['free_gb']:.0f} GB</b></div>
-<div class="stat">Used 已用<b>{r['used_pct']:.0f}%</b></div>
-<div class="stat">Freed this run 本次释放<b>{r['freed_gb']:.1f} GB</b></div>
-<div class="stat">computer-backup age 备份距今<b>{e(r['backup_age'])}</b></div>
-</div>
-<div id="stale" class="pair bad" hidden style="border:1px solid var(--bad)"><p>This report is more than 8 days old: the weekly check did not run.</p><p lang="zh-Hans">本报告已超过 8 天：每周检查没有运行。</p></div>
+<div class="legend">{badge(RED)}{badge(YELLOW)}{badge(GREEN)}</div>
+<div id="stale" class="pair lv-red" hidden style="background:var(--red-bg)"><p>{badge(RED)}This report is more than 8 days old: the weekly check did not run.</p><p lang="zh-Hans">本报告已超过 8 天：每周检查没有运行。</p></div>
 <script>if (Date.now() - Date.parse("{e(r['generated_iso'])}") > 8 * 864e5) document.getElementById("stale").hidden = false;</script>
+<div class="stats">
+{stat("Free 可用", f"{r['free_gb']:.0f} GB", r['free_level'])}
+{stat("Used 已用", f"{r['used_pct']:.0f}%", r['free_level'])}
+{stat("Freed this run 本次释放", f"{r['freed_gb']:.1f} GB", GREEN)}
+{stat("computer-backup age 备份距今", e(r['backup_age']), r['backup_level'])}
+</div>
+<h2>Where to focus / 重点关注 <span class="badge red">{n_red}</span><span class="badge yellow">{n_yellow}</span></h2>{focus_html}
 <h2>Alerts / 警报</h2>{alerts}
 <h2>Automatic cleanup / 自动清理</h2><ul>{actions}</ul>
 {f'<p class="bad">Failed 失败:</p><ul class="bad">{failures}</ul>' if failures else ''}
 <h2>Folders that grew more than {r['growth_gb']:.0f} GB this week / 本周增长超过 {r['growth_gb']:.0f} GB 的文件夹</h2>
-<div class="wrap"><table><tr><th>Folder 文件夹</th><th class=num>Growth 增长</th><th class=num>Size 大小</th></tr>{growth_rows}</table></div>
+<div class="wrap"><table><tr><th>Status 状态</th><th>Folder 文件夹</th><th class=num>Growth 增长</th><th class=num>Size 大小</th></tr>{growth_rows}</table></div>
 <h2>Caches and limits / 缓存与上限</h2>
-<div class="wrap"><table><tr><th>Cache 缓存</th><th class=num>Size 大小</th><th>Limit 上限</th></tr>{cache_rows}</table></div>
+<div class="wrap"><table><tr><th>Status 状态</th><th>Cache 缓存</th><th class=num>Size 大小</th><th class=num>Warn at 警戒线</th><th>Limit 上限</th></tr>{cache_rows}</table></div>
 <h2>Largest folders / 最大的文件夹</h2>
 <div class="wrap"><table><tr><th>Folder 文件夹</th><th class=num>Size 大小</th></tr>{top_rows}</table></div>
-<h2>Waiting for your decision / 等待你决定</h2>{pending}
 </main></body></html>
 """
 
@@ -351,7 +419,14 @@ def main():
     usage = shutil.disk_usage(volume)
     freed = max(0, usage.free - free_before)
     top = sorted(((p, kb) for p, kb in cur.items() if p != HOME), key=lambda x: -x[1])[:20]
+    caches = []
+    for c in cfg["caches"]:
+        sizes = [du_kb(expand(p)) for p in c["paths"]]
+        kb = None if None in sizes else sum(sizes)
+        caches.append(dict(c, kb=kb, level=cache_level(kb, c["warn_gb"])))
     report = {
+        "free_level": free_level(usage.free / GB, cfg["free_alert_gb"], cfg["free_warn_gb"]),
+        "backup_level": backup_level(age, cfg["backup_max_age_days"]),
         "generated": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z"),
         "generated_iso": now.isoformat(),
         "free_gb": usage.free / GB,
@@ -360,7 +435,7 @@ def main():
         "backup_age": "none 无" if age is None else f"{age:.1f} d 天",
         "alerts": alerts, "actions": actions, "failures": failures,
         "growth": grown, "growth_gb": cfg["growth_alert_gb"],
-        "caches": [dict(c, kb=sum(du_kb(expand(p)) for p in c["paths"])) for c in cfg["caches"]],
+        "caches": caches,
         "top": top, "pending": pending,
     }
     write_atomic(REPORT_FILE, render_html(report))

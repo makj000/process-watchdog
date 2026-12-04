@@ -35,6 +35,10 @@ Cost: no paid services. Each run takes about 3 to 5 minutes, mostly `du`, and gr
 
 ## Report page
 
+Every item is color coded: red "Act now" (alerts, free space under 50 GB, a backup older than 4 days, a cache over its `warn_gb` mark, growth over 5 GB), yellow "Decide or watch" (pending decisions, free space under 100 GB, growth of 1 to 5 GB, a cache whose size the job may not read), and green "OK". A "Where to focus" list at the top collects the red items first, then the yellow ones. launchd jobs do not have the Terminal's privacy permissions, so folders such as other apps' containers can be unreadable; their size shows as "can't read" instead of a false 0 GB, and the week-over-week growth scan undercounts them the same way every week.
+
+每一项都有颜色：红色“立即处理”（警报、可用空间低于 50 GB、备份超过 4 天、缓存超过其 `warn_gb` 警戒线、增长超过 5 GB），黄色“待决定或关注”（待决定事项、可用空间低于 100 GB、增长 1 到 5 GB、本任务无权读取大小的缓存），绿色“正常”。页面顶部的“重点关注”列表先列红色项，再列黄色项。launchd 任务没有终端的隐私权限，所以其他 app 的容器等文件夹可能无法读取；它们的大小显示为“无法读取”，而不是错误的 0 GB，每周增长扫描对它们的少算也每周一致。
+
 launchd `com.gydd.disk-report-server` keeps `python3 -m http.server` running on `127.0.0.1:8091`, serving only `disk-report/`. The page is at `http://localhost:8091/` and is reachable only from this Mac. It reloads itself every hour, so an open tab shows the new report after Sunday's run.
 
 launchd `com.gydd.disk-report-server` 让 `python3 -m http.server` 一直运行在 `127.0.0.1:8091`，只提供 `disk-report/` 目录。页面地址是 `http://localhost:8091/`，只能从这台 Mac 访问。页面每小时自动刷新，所以一直开着的标签页在周日运行后会显示新报告。
