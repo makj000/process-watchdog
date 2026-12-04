@@ -3,16 +3,16 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.gydd.process-watchdog</string>
+    <string>com.gydd.computer-process-watchdog</string>
 
     <key>ProgramArguments</key>
     <array>
         <string>/usr/bin/python3</string>
-        <string>/Users/kma/dev/tools-bots/process-watchdog/watchdog.py</string>
+        <string>/Users/kma/dev/tools-bots/computer-process-watchdog/watchdog.py</string>
     </array>
 
     <key>WorkingDirectory</key>
-    <string>/Users/kma/dev/tools-bots/process-watchdog</string>
+    <string>/Users/kma/dev/tools-bots/computer-process-watchdog</string>
 
     <key>StartInterval</key>
     <integer>300</integer>
@@ -21,9 +21,9 @@
     <true/>
 
     <key>StandardOutPath</key>
-    <string>/Users/kma/dev/tools-bots/process-watchdog/logs/launchd.log</string>
+    <string>/Users/kma/dev/tools-bots/computer-process-watchdog/logs/launchd.log</string>
 
     <key>StandardErrorPath</key>
-    <string>/Users/kma/dev/tools-bots/process-watchdog/logs/launchd.log</string>
+    <string>/Users/kma/dev/tools-bots/computer-process-watchdog/logs/launchd.log</string>
 </dict>
 </plist>
