@@ -18,16 +18,16 @@
    用 `du` 测量主目录往下两层，并与上周的大小（`state/disk_sizes.json`）比较。任何增长超过 1 GB 的文件夹都会报警。
 3. Alerts when a path on the blocklist exists again (for example the data folder of an app that was removed), when a running process's executable is in the Trash or no longer exists, when the newest `computer-backup` snapshot is missing or older than 4 days, and when a cleanup fails.
    在以下情况报警：禁止名单上的路径重新出现（例如已删除 app 的数据文件夹）；正在运行的进程的程序文件在废纸篓里或已不存在；`computer-backup` 的最新快照缺失或超过 4 天；某项清理失败。
-4. Writes `disk-report/index.html`: free space, alerts, cleanup actions, growth, cache sizes with their limits, largest folders, and the decisions still waiting for the owner. Sends a short Telegram summary through the computer resource bot (`PROCESS_WATCHDOG_TELEGRAM_BOT_TOKEN` in `.env`, chat id from `~/.config/kma/telegram.env`).
-   写出 `disk-report/index.html`：可用空间、警报、清理操作、增长情况、各缓存的大小与上限、最大的文件夹，以及仍在等待所有者决定的事项。再通过 computer resource bot 发送一条简短的 Telegram 摘要（`.env` 中的 `PROCESS_WATCHDOG_TELEGRAM_BOT_TOKEN`，chat id 来自 `~/.config/kma/telegram.env`）。
+4. Writes `disk-report/index.html` ("Home Ops Dashboard / 家庭运维看板"): free space, alerts, cleanup actions, growth, cache sizes with their limits, largest folders, the decisions still waiting for the owner, and an optional home-network fixed IP table when configured. Sends a short Telegram summary through the computer resource bot (`PROCESS_WATCHDOG_TELEGRAM_BOT_TOKEN` in `.env`, chat id from `~/.config/kma/telegram.env`).
+   写出 `disk-report/index.html`（“Home Ops Dashboard / 家庭运维看板”）：可用空间、警报、清理操作、增长情况、各缓存的大小与上限、最大的文件夹、仍在等待所有者决定的事项，以及可选的家庭网络固定 IP 清单（在配置中提供时渲染）。再通过 computer resource bot 发送一条简短的 Telegram 摘要（`.env` 中的 `PROCESS_WATCHDOG_TELEGRAM_BOT_TOKEN`，chat id 来自 `~/.config/kma/telegram.env`）。
 
 If the folder scan fails or times out, the run raises an alert and keeps last week's sizes. The Telegram text is capped below Telegram's 4096-character limit. The page shows a red banner when the report is more than 8 days old, which catches a week the Mac was off at run time. Any unexpected error is logged to `logs/disk_check.log` and sent to Telegram, and the run exits non-zero.
 
 如果文件夹扫描失败或超时，本次运行会报警并保留上周的大小数据。Telegram 文本长度控制在 Telegram 的 4096 字符上限以内。报告超过 8 天时页面会显示红色横幅，以发现运行时间点 Mac 处于关机状态的那一周。任何意外错误都会记录到 `logs/disk_check.log` 并发送到 Telegram，运行以非零状态退出。
 
-Thresholds, the cache list with limit notes, pending decisions and dated reminders are in `disk_check_config.json`. That file, `state/` and `disk-report/` hold personal paths and are git-ignored because this repository is public.
+Thresholds, the cache list with limit notes, pending decisions, dated reminders and optional `fixed_ips` entries (home-network IP/MAC inventory) are in `disk_check_config.json`. That file, `state/` and `disk-report/` hold personal paths and LAN details, so they are git-ignored because this repository is public.
 
-阈值、带上限说明的缓存列表、待决定事项和定时提醒都在 `disk_check_config.json` 中。该文件、`state/` 和 `disk-report/` 包含个人路径，因为本仓库是公开的，所以都被 git 忽略。
+阈值、带上限说明的缓存列表、待决定事项、定时提醒以及可选的 `fixed_ips` 条目（家庭网络 IP/MAC 清单）都在 `disk_check_config.json` 中。该文件、`state/` 和 `disk-report/` 包含个人路径和局域网信息，因为本仓库是公开的，所以都被 git 忽略。
 
 Cost: no paid services. Each run takes about 3 to 5 minutes, mostly `du`, and grows linearly with the number of files in the home folder. Only last week's sizes are kept, so nothing is recomputed from history.
 

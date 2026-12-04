@@ -304,6 +304,18 @@ def render_html(r):
         for c in caches)
     top_rows = "".join(
         f"<tr><td>{e(short(p))}</td><td class=num>{gb(kb)}</td></tr>" for p, kb in r["top"])
+    fixed_ips = r.get("fixed_ips") or []
+    fixed_ip_section = ""
+    if fixed_ips:
+        ip_rows = "".join(
+            f"<tr><td class=mono>{e(d['ip'])}</td><td>{cell(d['device_en'], d['device_zh'])}</td>"
+            f"<td class=mono>{e(d.get('mac', '—'))}</td><td>{cell(d['purpose_en'], d['purpose_zh'])}</td></tr>"
+            for d in fixed_ips)
+        fixed_ip_section = (
+            "\n<h2>Home network fixed IPs / 家庭网络固定 IP</h2>\n"
+            '<div class="wrap"><table><tr><th>IP</th><th>Device 设备</th><th>MAC</th><th>Purpose 用途</th></tr>'
+            f"{ip_rows}</table></div>"
+        )
 
     def stat(label, value, level):
         return f'<div class="stat lv-{level}">{label}<b>{value}</b>{badge(level)}</div>'
@@ -312,7 +324,7 @@ def render_html(r):
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="3600">
-<title>Disk Space Monitor</title>
+<title>Home Ops Dashboard</title>
 <style>
 :root {{ --bg:#f7f7f5; --fg:#1d1d1f; --muted:#6e6e73; --card:#fff; --line:#e3e3e0;
   --pair-a:#eef4fb; --pair-b:#f3f0fa; --pair-c:#eef7f0;
@@ -342,8 +354,9 @@ h1 {{ font-size:24px; margin:0 0 4px; }} h2 {{ font-size:18px; margin:28px 0 8px
 table {{ width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; }}
 td, th {{ text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }}
 th {{ font-size:13px; color:var(--muted); }} .num {{ text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }}
+.mono {{ font-family:ui-monospace, SFMono-Regular, Menlo, monospace; white-space:nowrap; }}
 </style></head><body><main>
-<h1>Disk Space Monitor / 磁盘空间监控</h1>
+<h1>Home Ops Dashboard / 家庭运维看板</h1>
 <p class="meta">Last run 上次运行: {e(r['generated'])} · Next run 下次运行: Sunday 21:00 PT 周日 21:00 · The page reloads every hour. 页面每小时自动刷新。</p>
 <div class="legend">{badge(RED)}{badge(YELLOW)}{badge(GREEN)}</div>
 <div id="stale" class="pair lv-red" hidden style="background:var(--red-bg)"><p>{badge(RED)}This report is more than 8 days old: the weekly check did not run.</p><p lang="zh-Hans">本报告已超过 8 天：每周检查没有运行。</p></div>
@@ -363,7 +376,7 @@ th {{ font-size:13px; color:var(--muted); }} .num {{ text-align:right; white-spa
 <h2>Caches and limits / 缓存与上限</h2>
 <div class="wrap"><table><tr><th>Status 状态</th><th>Cache 缓存</th><th class=num>Size 大小</th><th class=num>Warn at 警戒线</th><th>Limit 上限</th></tr>{cache_rows}</table></div>
 <h2>Largest folders / 最大的文件夹</h2>
-<div class="wrap"><table><tr><th>Folder 文件夹</th><th class=num>Size 大小</th></tr>{top_rows}</table></div>
+<div class="wrap"><table><tr><th>Folder 文件夹</th><th class=num>Size 大小</th></tr>{top_rows}</table></div>{fixed_ip_section}
 </main></body></html>
 """
 
@@ -437,6 +450,7 @@ def main():
         "growth": grown, "growth_gb": cfg["growth_alert_gb"],
         "caches": caches,
         "top": top, "pending": pending,
+        "fixed_ips": cfg.get("fixed_ips", []),
     }
     write_atomic(REPORT_FILE, render_html(report))
     if cur:

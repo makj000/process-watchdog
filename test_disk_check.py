@@ -105,6 +105,30 @@ class DiskCheckTests(unittest.TestCase):
         focus = page.split("Where to focus")[1].split("<h2>Alerts")[0]
         self.assertLess(focus.index("Only 10 GB free"), focus.index("decide"))
         self.assertIn("npm is 7.0 GB, over its 5 GB mark", focus)
+        self.assertIn("Home Ops Dashboard / 家庭运维看板", page)
+        self.assertNotIn("Home network fixed IPs", page)
+
+    def test_render_html_renders_and_escapes_fixed_ips(self):
+        report = {
+            "generated": "now", "generated_iso": "2026-12-04T00:00:00+00:00", "free_gb": 200, "used_pct": 50, "freed_gb": 0, "backup_age": "0.1 d",
+            "free_level": "green", "backup_level": "green",
+            "alerts": [], "actions": [], "failures": [], "growth": [], "growth_gb": 1,
+            "caches": [], "top": [], "pending": [],
+            "fixed_ips": [{
+                "ip": "192.168.1.85",
+                "device_en": "TP-Link <HS100>",
+                "device_zh": "充电插座",
+                "mac": "70:4F:57:7B:AC:87",
+                "purpose_en": "Wiko charge guard",
+                "purpose_zh": "Wiko 充电保护",
+            }],
+        }
+        page = disk_check.render_html(report)
+        self.assertIn("Home network fixed IPs / 家庭网络固定 IP", page)
+        self.assertIn("192.168.1.85", page)
+        self.assertIn("70:4F:57:7B:AC:87", page)
+        self.assertIn("TP-Link &lt;HS100&gt;", page)
+        self.assertNotIn("<HS100>", page)
 
     def test_du_kb_returns_none_when_privacy_blocks_reading(self):
         out = "du: /x/Data: Operation not permitted\n0\t/x"
