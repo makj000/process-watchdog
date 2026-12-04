@@ -2,3 +2,6 @@
 state.json
 logs/
 __pycache__/
+disk_check_config.json
+state/
+disk-report/
